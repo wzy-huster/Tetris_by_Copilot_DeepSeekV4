@@ -1,0 +1,14 @@
+# Python 缓存
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# 虚拟环境
+.venv/
+
+# 运行时数据（历史最佳成绩，按机器本地保存）
+highscore.json
+
+# IDE
+.vscode/
+.idea/

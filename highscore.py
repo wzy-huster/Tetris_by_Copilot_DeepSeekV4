@@ -1,15 +1,30 @@
 # -*- coding: utf-8 -*-
 """
 历史最佳成绩的持久化存储（JSON 文件）。
+成绩文件始终存放在程序（exe / 脚本）所在目录，避免因工作目录不同
+导致分数写到别处、看起来“不刷新/丢失”。
 """
 import json
 import os
+import sys
 
 from constants import HISCORE_FILE
 
 
+def _default_data_dir():
+    """成绩文件存放目录：
+    - 打包为 exe 时：exe 所在目录
+    - 源码运行时：脚本（本文件）所在目录
+    """
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return os.path.dirname(os.path.abspath(__file__))
+
+
 class HighScoreManager:
-    def __init__(self, filepath=HISCORE_FILE):
+    def __init__(self, filepath=None):
+        if filepath is None:
+            filepath = os.path.join(_default_data_dir(), HISCORE_FILE)
         self.filepath = filepath
         self.data = self._load()
 

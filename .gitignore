@@ -12,3 +12,10 @@ highscore.json
 # IDE
 .vscode/
 .idea/
+
+# PyInstaller 打包产物
+build/
+dist/
+bin/
+Tetris.exe
+Tetris.spec

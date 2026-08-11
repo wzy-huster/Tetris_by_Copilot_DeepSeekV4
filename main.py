@@ -140,6 +140,28 @@ def draw_overlay(surface, title, sub_lines):
                   COLOR_TEXT, align="center")
 
 
+def draw_flash_message(surface, text):
+    """中上部的白底圆角矩形提示（新纪录弹窗）"""
+    font = get_font(22, bold=True)
+    pad_x, pad_y = 30, 15
+    w = font.size(text)[0] + pad_x * 2
+    h = font.get_height() + pad_y * 2
+    x = (WINDOW_WIDTH - w) // 2
+    y = 112
+    rect = pygame.Rect(x, y, w, h)
+
+    # 阴影
+    shadow = pygame.Surface((w, h), pygame.SRCALPHA)
+    pygame.draw.rect(shadow, (0, 0, 0, 70), shadow.get_rect(), border_radius=18)
+    surface.blit(shadow, (x, y + 4))
+    # 白底圆角 + 描边
+    pygame.draw.rect(surface, (255, 255, 255), rect, border_radius=18)
+    pygame.draw.rect(surface, (196, 204, 240), rect, width=2, border_radius=18)
+    # 深色文字（字形视觉居中）
+    draw_text(surface, text, rect.center, 22, (48, 52, 84), bold=True,
+              align="center", font=font)
+
+
 # ---------------------------------------------------------------- 主程序
 class TetrisApp:
     def __init__(self):
@@ -192,6 +214,9 @@ class TetrisApp:
         self.restart()
 
     def on_difficulty(self, difficulty):
+        # 先用当前局的原难度提交成绩，再切换难度，
+        # 避免把当前局分数记到新难度名下
+        self._submit_current()
         self.difficulty = difficulty
         self.restart()
 
@@ -303,7 +328,14 @@ class TetrisApp:
         self._check_submit()
 
     def _check_submit(self):
-        self._submit_current()
+        """仅当本局结束（game over）时才提交成绩。
+
+        注意：空格硬降等操作也会调用本方法，若此处无条件提交，
+        会在游戏中途提前锁定 record_submitted，导致之后更高的分数
+        无法刷新历史最佳（表现为历史最佳“卡”在某个低分）。
+        """
+        if self.game.game_over:
+            self._submit_current()
 
     # ------------------------------------------------------------ 绘制
     def draw(self):
@@ -312,11 +344,6 @@ class TetrisApp:
         self._draw_left_panel()
         self._draw_right_panel()
         draw_board(self.screen, self.game)
-
-        # 新纪录浮动提示（短暂显示）
-        if self.flash_message and pygame.time.get_ticks() < self.flash_until:
-            draw_text(self.screen, self.flash_message, (WINDOW_WIDTH // 2, 16),
-                      20, (255, 214, 90), bold=True, align="center")
 
         # 覆盖层
         g = self.game
@@ -329,6 +356,10 @@ class TetrisApp:
             draw_overlay(self.screen, "游戏结束", lines)
         elif g.paused:
             draw_overlay(self.screen, "已暂停", ["按 P 或点击按钮继续"])
+
+        # 新纪录弹窗（最后绘制，显示在最上层，中上部白底圆角矩形）
+        if self.flash_message and pygame.time.get_ticks() < self.flash_until:
+            draw_flash_message(self.screen, self.flash_message)
 
         pygame.display.flip()
 

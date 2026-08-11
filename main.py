@@ -25,6 +25,7 @@ from constants import (
     COLOR_BG_TOP, COLOR_BG_BOTTOM, COLOR_TEXT, COLOR_TEXT_DIM,
     COLOR_ACCENT, COLOR_BOARD_BG, COLOR_GRID_LINE, COLOR_GHOST,
     DIFFICULTIES, DEFAULT_DIFFICULTY,
+    HOLD_INITIAL_DELAY, HOLD_REPEAT_RATE,
 )
 from game import Game
 from highscore import HighScoreManager
@@ -151,9 +152,14 @@ class TetrisApp:
         self.hiscore = HighScoreManager()
         self.game = Game(DEFAULT_DIFFICULTY)
         self.difficulty = DEFAULT_DIFFICULTY
-        self.game.paused = True           # 初始等待点击"开始"
+        self.game.paused = False          # 启动即开始：空棋盘直接玩，无暂停提示
         self.record_submitted = False
         self.new_record = False
+        # 按键连发状态：key -> {"press": 首次按下时间, "last": 上次连发时间}
+        self.held_keys = {}
+        # 新纪录浮动提示
+        self.flash_message = ""
+        self.flash_until = 0
 
         self._build_ui()
 
@@ -161,12 +167,11 @@ class TetrisApp:
     def _build_ui(self):
         self.start_btn = Button(
             (RIGHT_PANEL_X + 20, 292, RIGHT_PANEL_W - 40, 52),
-            "开始", self.on_start_pause, base_color=(96, 216, 255))
+            "暂停", self.on_start_pause, base_color=(96, 216, 255))
         self.restart_btn = Button(
             (RIGHT_PANEL_X + 20, 360, RIGHT_PANEL_W - 40, 52),
             "重新开始", self.on_restart, base_color=(255, 170, 60))
-        # 下拉菜单放在按钮下方，展开时向下弹出，
-        # 不与上方按钮发生遮挡（展开区 y≈498-612，下方无控件）
+        # 下拉菜单放在按钮下方，展开时向下弹出（4 档难度，展开区 y≈498-646）
         self.difficulty_dropdown = Dropdown(
             (RIGHT_PANEL_X + 20, 448, RIGHT_PANEL_W - 40, 44),
             "难度选择",
@@ -191,11 +196,24 @@ class TetrisApp:
         self.restart()
 
     def restart(self):
+        # 无论本局是否结束，先把当前成绩提交刷新历史最佳（问题 5）
+        self._submit_current()
         self.game.reset(self.difficulty)
         self.game.paused = False
         self.record_submitted = False
         self.new_record = False
         self.start_btn.set_text("暂停")
+
+    def _submit_current(self):
+        """提交当前局分数（未提交过才提交）；刷新纪录时显示浮动提示"""
+        if self.record_submitted or self.game.score <= 0:
+            return
+        self.record_submitted = True
+        is_new = self.hiscore.submit_score(self.difficulty, self.game.score)
+        if is_new:
+            self.new_record = True
+            self.flash_message = f"新纪录！ {self.game.score} 分"
+            self.flash_until = pygame.time.get_ticks() + 2500
 
     # ------------------------------------------------------------ 事件
     def handle_events(self):
@@ -211,9 +229,23 @@ class TetrisApp:
 
             if event.type == pygame.KEYDOWN:
                 self._handle_key(event.key)
+            elif event.type == pygame.KEYUP:
+                # 松开按键，停止连发
+                self.held_keys.pop(event.key, None)
+
+    # 支持连发的游戏操作键
+    _HELD_ACTION_KEYS = frozenset({
+        pygame.K_LEFT, pygame.K_RIGHT, pygame.K_DOWN,
+        pygame.K_UP, pygame.K_SPACE,
+    })
 
     def _handle_key(self, key):
         g = self.game
+        # 记录按住状态，用于延时连发
+        if key in self._HELD_ACTION_KEYS and key not in self.held_keys:
+            now = pygame.time.get_ticks()
+            self.held_keys[key] = {"press": now, "last": now}
+
         if key == pygame.K_p:
             self.on_start_pause()
         elif key == pygame.K_r:
@@ -239,19 +271,39 @@ class TetrisApp:
             g.hard_drop()
             self._check_submit()
 
+    def _handle_held_keys(self):
+        """按住方向键/空格：初始延时后按固定间隔连续触发，松开即停"""
+        if self.game.paused or self.game.game_over:
+            return
+        now = pygame.time.get_ticks()
+        for key in list(self.held_keys):
+            held = self.held_keys[key]
+            if now - held["press"] < HOLD_INITIAL_DELAY:
+                continue
+            if now - held["last"] < HOLD_REPEAT_RATE:
+                continue
+            held["last"] = now
+            g = self.game
+            if key == pygame.K_LEFT:
+                g.move(-1, 0)
+            elif key == pygame.K_RIGHT:
+                g.move(1, 0)
+            elif key == pygame.K_DOWN:
+                g.soft_drop()
+            elif key == pygame.K_UP:
+                g.rotate()
+            elif key == pygame.K_SPACE:
+                g.hard_drop()
+                self._check_submit()
+
     # ------------------------------------------------------------ 逻辑
     def update(self):
         self.game.update()
-        if self.game.game_over and not self.record_submitted:
-            self.record_submitted = True
-            self.new_record = self.hiscore.submit_score(
-                self.difficulty, self.game.score)
+        self._handle_held_keys()
+        self._check_submit()
 
     def _check_submit(self):
-        if self.game.game_over and not self.record_submitted:
-            self.record_submitted = True
-            self.new_record = self.hiscore.submit_score(
-                self.difficulty, self.game.score)
+        self._submit_current()
 
     # ------------------------------------------------------------ 绘制
     def draw(self):
@@ -259,8 +311,12 @@ class TetrisApp:
         self._draw_title()
         self._draw_left_panel()
         self._draw_right_panel()
-        self._draw_bottom_hint()
         draw_board(self.screen, self.game)
+
+        # 新纪录浮动提示（短暂显示）
+        if self.flash_message and pygame.time.get_ticks() < self.flash_until:
+            draw_text(self.screen, self.flash_message, (WINDOW_WIDTH // 2, 16),
+                      20, (255, 214, 90), bold=True, align="center")
 
         # 覆盖层
         g = self.game
@@ -277,37 +333,38 @@ class TetrisApp:
         pygame.display.flip()
 
     def _draw_title(self):
-        draw_text(self.screen, "T E T R I S", (WINDOW_WIDTH // 2, 34),
-                  52, COLOR_ACCENT, bold=True, align="center")
+        # 标题区 y=0..96：主标题字形中心 44，副标题 84，间隔均匀
+        draw_text(self.screen, "T E T R I S", (WINDOW_WIDTH // 2, 44),
+                  48, COLOR_ACCENT, bold=True, align="center")
         draw_text(self.screen, "俄罗斯方块",
-                  (WINDOW_WIDTH // 2, 78), 20, COLOR_TEXT_DIM, align="center")
+                  (WINDOW_WIDTH // 2, 84), 18, COLOR_TEXT_DIM, align="center")
 
     def _draw_left_panel(self):
         x = LEFT_PANEL_X
         w = LEFT_PANEL_W
         best = self.hiscore.get_high_score(self.difficulty)
 
-        # 面板纵向排布（均留有 16px 间距，文字全部落在面板内）
+        # 面板纵向排布：间距统一 18px，文字均落在面板内、内容垂直居中
         draw_panel(self.screen, (x, 100, w, 98), title="历史最佳")
-        draw_text(self.screen, f"{best}", (x + w // 2, 150),
+        draw_text(self.screen, f"{best}", (x + w // 2, 156),
                   30, (255, 214, 90), bold=True, align="center")
         draw_text(self.screen, f"难度：{self.difficulty}",
-                  (x + w // 2, 186), 12, COLOR_TEXT_DIM, align="center")
+                  (x + w // 2, 184), 12, COLOR_TEXT_DIM, align="center")
 
         draw_panel(self.screen, (x, 214, w, 88), title="得分")
         draw_text(self.screen, f"{self.game.score}", (x + w // 2, 270),
                   30, COLOR_TEXT, bold=True, align="center")
 
         draw_panel(self.screen, (x, 318, w, 72), title="等级")
-        draw_text(self.screen, f"{self.game.level}", (x + w // 2, 368),
-                  26, (255, 160, 90), bold=True, align="center")
+        draw_text(self.screen, f"{self.game.level}", (x + w // 2, 370),
+                  24, (255, 160, 90), bold=True, align="center")
 
         draw_panel(self.screen, (x, 406, w, 72), title="消行")
-        draw_text(self.screen, f"{self.game.lines}", (x + w // 2, 456),
-                  26, (140, 200, 255), bold=True, align="center")
+        draw_text(self.screen, f"{self.game.lines}", (x + w // 2, 458),
+                  24, (140, 200, 255), bold=True, align="center")
 
-        # 控制说明
-        draw_panel(self.screen, (x, 494, w, 256), title="操作说明")
+        # 操作说明（仅此处保留，窗口底部不再重复）
+        draw_panel(self.screen, (x, 494, w, 258), title="操作说明")
         hints = [
             ("← →", "左右平移"),
             ("↓", "下落一格"),
@@ -316,18 +373,18 @@ class TetrisApp:
             ("P", "暂停 / 继续"),
             ("R", "重新开始"),
         ]
-        hy = 534
+        hy = 546
         for key, desc in hints:
             draw_text(self.screen, key, (x + 18, hy), 16, COLOR_ACCENT, bold=True)
-            draw_text(self.screen, desc, (x + 108, hy), 16, COLOR_TEXT)
-            hy += 30
+            draw_text(self.screen, desc, (x + 110, hy), 16, COLOR_TEXT)
+            hy += 32
 
     def _draw_right_panel(self):
         x = RIGHT_PANEL_X
         w = RIGHT_PANEL_W
         # 下一个方块预览
         draw_panel(self.screen, (x, 100, w, 170), title="下一个方块")
-        draw_next_preview(self.screen, self.game, (x + 30, 138, w - 60, 124))
+        draw_next_preview(self.screen, self.game, (x + 30, 146, w - 60, 116))
 
         # 绘制顺序：按钮在下，下拉菜单最后绘制，
         # 确保展开列表始终显示在最上层且不与任何控件重叠
@@ -335,15 +392,10 @@ class TetrisApp:
         self.restart_btn.draw(self.screen)
         self.difficulty_dropdown.draw(self.screen)
 
-        # 当前难度速度提示
+        # 当前难度速度提示（下拉展开区底部 646 之下）
         speed = self.game.drop_interval()
         draw_text(self.screen, f"当前下落间隔：{speed} 帧 / 格",
-                  (x + 20, 640), 15, COLOR_TEXT_DIM)
-
-    def _draw_bottom_hint(self):
-        hint = "← → 平移     ↑ 旋转     ↓ 下落    空格 落底    P 暂停    R 重开"
-        draw_text(self.screen, hint, (WINDOW_WIDTH // 2, WINDOW_HEIGHT - 24),
-                  17, COLOR_TEXT_DIM, align="center")
+                  (x + 20, 668), 15, COLOR_TEXT_DIM)
 
     # ------------------------------------------------------------ 主循环
     def run(self):

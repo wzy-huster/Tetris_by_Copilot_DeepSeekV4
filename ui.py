@@ -26,15 +26,39 @@ def draw_panel(surface, rect, title=None, radius=14):
 
 
 def draw_text(surface, text, pos, size, color, bold=False, align="topleft", font=None):
-    """统一的文字绘制（align: topleft / center / topright）"""
+    """
+    统一的文字绘制。
+
+    align 支持所有常用锚点：topleft / topright / bottomleft / bottomright /
+    center / midleft / midright / midtop / midbottom。
+
+    对 center / midleft / midright 做了“字形视觉中心”校正：
+    中文字体通常没有 descender，直接按行框（get_height）居中会让文字视觉上偏上，
+    因此按 ascent/descent 把字形中心对准锚点，使文字真正对准控件中心。
+    """
     if font is None:
         font = get_font(size, bold)
     img = font.render(text, True, color)
     rect = img.get_rect()
+    # 字形视觉中心相对 surface 顶部的偏移（ascent 顶部、descent 底部）
+    glyph_offset = (font.get_ascent() - abs(font.get_descent())) / 2.0
+
     if align == "center":
-        rect.center = pos
+        rect.midleft = (pos[0] - rect.w / 2.0, pos[1] - glyph_offset)
+    elif align == "midleft":
+        rect.midleft = (pos[0], pos[1] - glyph_offset)
+    elif align == "midright":
+        rect.midright = (pos[0], pos[1] - glyph_offset)
     elif align == "topright":
         rect.topright = pos
+    elif align == "midtop":
+        rect.midtop = pos
+    elif align == "midbottom":
+        rect.midbottom = pos
+    elif align == "bottomleft":
+        rect.bottomleft = pos
+    elif align == "bottomright":
+        rect.bottomright = pos
     else:
         rect.topleft = pos
     surface.blit(img, rect)

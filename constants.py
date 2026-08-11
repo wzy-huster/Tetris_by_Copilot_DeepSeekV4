@@ -20,10 +20,11 @@ BOARD_Y = 100
 BOARD_BORDER = 4
 
 # ---------------- 面板布局 ----------------
-LEFT_PANEL_X = 20
-LEFT_PANEL_W = 210
-RIGHT_PANEL_X = 560
-RIGHT_PANEL_W = 290
+# 左右两侧留 28px 对称边距，面板与棋盘间距统一 18px
+LEFT_PANEL_X = 28
+LEFT_PANEL_W = 204
+RIGHT_PANEL_X = 548
+RIGHT_PANEL_W = 304
 
 PANEL_X = 20          # 通用面板起始 X（靠窗口边缘的装饰列）
 PANEL_Y = 100
@@ -56,8 +57,13 @@ DIFFICULTIES = {
     "简单": {"speed": 55, "color": (0, 220, 130)},
     "普通": {"speed": 38, "color": (255, 200, 40)},
     "困难": {"speed": 22, "color": (255, 70, 90)},
+    "地狱": {"speed": 12, "color": (255, 30, 60)},
 }
 DEFAULT_DIFFICULTY = "普通"
+
+# 按键连发（按住方向键/空格）：初始延时后连续触发
+HOLD_INITIAL_DELAY = 500   # 毫秒：按住多久后开始连发
+HOLD_REPEAT_RATE = 60      # 毫秒：连发间隔
 
 # ---------------- 计分 ----------------
 SCORE_TABLE = {1: 100, 2: 300, 3: 500, 4: 800}
